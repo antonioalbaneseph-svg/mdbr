@@ -8,6 +8,18 @@
   var btn = box.querySelector('.listen-btn');
   var stopBtn = box.querySelector('.listen-stop');
   var status = box.querySelector('.listen-status');
+  var css = document.createElement('style');
+  css.textContent = '.listen-nav{font-size:15px;line-height:1;padding:2px 6px!important;color:var(--ink)!important}.listen-nav:hover{color:var(--accent)!important}.listen-nav:disabled{opacity:.3;cursor:default}' +
+    '.listen.listen-on{position:sticky;top:var(--listen-top,70px);z-index:20;background:var(--paper,#000);padding:10px 0;border-bottom:1px solid var(--line)}' +
+    '.listen-current{background:rgba(170,201,181,.10);box-shadow:0 0 0 8px rgba(170,201,181,.10);border-radius:2px;transition:background .3s}';
+  document.head.appendChild(css);
+  function mk(cls, txt, it, en) { var b = document.createElement('button'); b.type = 'button'; b.className = 'listen-nav ' + cls; b.hidden = true; b.textContent = txt; b.setAttribute('data-it', it); b.setAttribute('data-en', en); b.setAttribute('aria-label', it); b.title = it; return b; }
+  var prevBtn = mk('listen-prev', '‹‹', 'Paragrafo precedente', 'Previous paragraph');
+  var nextBtn = mk('listen-next', '››', 'Paragrafo successivo', 'Next paragraph');
+  // l'etichetta del pulsante non deve essere riscritta dal cambio lingua: il testo è un simbolo
+  prevBtn.removeAttribute('data-it'); prevBtn.removeAttribute('data-en'); nextBtn.removeAttribute('data-it'); nextBtn.removeAttribute('data-en');
+  btn.parentNode.insertBefore(prevBtn, btn);
+  btn.parentNode.insertBefore(nextBtn, btn.nextSibling);
   var token = 0; var queue = [], idx = 0, playing = false, paused = false;
   var rateBtn = box.querySelector('.listen-rate');
   var RATES = [1, 1.1, 1.2, 1.3, 1.4, 1.5], rate = 1;
@@ -88,7 +100,7 @@
     root.querySelectorAll('p, li').forEach(function (p) {
       if (p.closest('li') && p.tagName === 'P') return;
       if (p.closest('.podcast') || p.classList.contains('listen')) return;
-      segments(p, l).forEach(function (s) { out.push(s); });
+      segments(p, l).forEach(function (s) { s.el = p; out.push(s); });
     });
     return out;
   }
@@ -98,8 +110,39 @@
     btn.querySelector('.listen-label').textContent =
       !playing ? t('Ascolta', 'Listen') : paused ? t('Riprendi', 'Resume') : t('Pausa', 'Pause');
         stopBtn.hidden = !playing; box.querySelector('.listen-sep').hidden = !playing; box.querySelector('.listen-note').hidden = playing; if (rateBtn) rateBtn.querySelector('.listen-rate-val').textContent = fmt(rate);
-    status.textContent = playing ? '· ' + (idx + 1) + ' / ' + queue.length : '';
+    prevBtn.hidden = nextBtn.hidden = !playing;
+    box.classList.toggle('listen-on', playing);
+    var hd = document.querySelector('header'); if (hd) { var hb = hd.getBoundingClientRect(); if (getComputedStyle(hd).position === 'fixed' || getComputedStyle(hd).position === 'sticky') box.style.setProperty('--listen-top', Math.round(hb.height) + 'px'); else box.style.setProperty('--listen-top', '0px'); }
+    prevBtn.disabled = idx <= 0; nextBtn.disabled = idx >= queue.length - 1;
+    prevBtn.setAttribute('aria-label', t('Paragrafo precedente', 'Previous paragraph')); prevBtn.title = prevBtn.getAttribute('aria-label');
+    nextBtn.setAttribute('aria-label', t('Paragrafo successivo', 'Next paragraph')); nextBtn.title = nextBtn.getAttribute('aria-label');
+    status.textContent = playing ? '· ' + t('paragrafo ', 'paragraph ') + (paraNo(idx)) + ' ' + t('di', 'of') + ' ' + paraNo(queue.length - 1) : '';
+    mark();
   }
+
+  // numerazione per paragrafo (un paragrafo con citazioni greche produce più segmenti)
+  function paraNo(i) { var n = 0, prev = null; for (var k = 0; k <= i && k < queue.length; k++) { if (queue[k].el !== prev || !queue[k].el) n++; prev = queue[k].el; } return n; }
+  var marked = null;
+  function mark(scroll) {
+    var el = playing && queue[idx] ? queue[idx].el : null;
+    if (marked && marked !== el) marked.classList.remove('listen-current');
+    if (el) { el.classList.add('listen-current'); if (scroll) { var r = el.getBoundingClientRect(); if (r.top < 60 || r.bottom > innerHeight) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }
+    marked = el;
+  }
+  // salta al paragrafo precedente/successivo (non al segmento)
+  function jump(dir) {
+    if (!playing) return;
+    var cur = queue[idx] && queue[idx].el, i = idx;
+    if (dir > 0) { while (i < queue.length - 1 && queue[i].el === cur) i++; }
+    else {
+      while (i > 0 && queue[i - 1].el === cur) i--;           // inizio del paragrafo corrente
+      if (i > 0) { i--; var pe = queue[i].el; while (i > 0 && queue[i - 1].el === pe) i--; }
+    }
+    idx = i; token++; synth.cancel(); setUI(); mark(true);
+    if (!paused) setTimeout(speakNext, 60);
+  }
+  prevBtn.addEventListener('click', function () { jump(-1); });
+  nextBtn.addEventListener('click', function () { jump(1); });
 
   function speakNext() {
     if (!playing || paused) return;
